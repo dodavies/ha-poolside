@@ -18,13 +18,15 @@ Manual fallback: copy `custom_components/poolside` into `/config/custom_componen
 
 ## Everyday use
 
+The dashboard tagline is **Pool Management by the Don**.
+
 - Enter **pH**, **total alkalinity (ppm)** and **free chlorine (ppm)**. Free chlorine is different from total chlorine.
 - Optionally record stabiliser/CYA, salt (ppm), temperature, JD Sel output percentage and daily filtration runtime.
 - Add notes and record the product, amount and time of any treatment.
-- Save one record per calendar day. Use **Edit** in the daily log to correct an existing reading or its date. Backdating is supported; future dates and duplicate days are rejected.
-- Switch between **Week**, **Month** and **Year**, then use Previous/Next to browse history. Week shows seven days ending on its selected date; Month and Year use calendar periods. All three measurements have separate numeric scales. Missing test days are gaps, not invented values.
+- Save as many tests per day as needed. Set the **Test time** and choose **Before chemicals**, **After chemicals** or **Routine test**. Use **Edit** in the log to correct a test, its date, time or label. Backdating is supported; future dates are rejected. Tests are ordered by their test date/time, so editing an earlier test does not replace a later result. Times use the Home Assistant timezone. Existing date-only records keep their values and show **Time not recorded**; add the real time by editing the record if you know it.
+- Switch between **Week**, **Month** and **Year**, then use Previous/Next to browse history. Week shows seven days ending on its selected date; Month and Year use calendar periods. All three measurements have separate numeric scales and plot each timed test, including several tests on the same day. Missing test days are gaps, not invented values. Legacy tests with no recorded time are plotted at the beginning of their date as an explicitly unknown-time entry.
 - Use **Backup** to download a JSON copy of all readings and settings, or **Export CSV** for a spreadsheet. Exports include all records, not just the selected period.
-- **Import backup** validates the entire file, merges new days, skips identical existing readings and rejects conflicting dates without changing anything. It does not overwrite your current settings; use the exported settings as a reference if restoring to another system. Limit: 10 MB per import and 20,000 records total.
+- **Import backup** validates the entire file, merges records by their stable IDs, skips matching existing readings and rejects different values for the same record without changing anything. It does not overwrite your current settings; use the exported settings as a reference if restoring to another system. Limit: 10 MB per import and 20,000 records total.
 
 Records live in Home Assistant's `.storage/poolside.records`. They survive restarts and are independent of Recorder purging. Include your configuration directory in Home Assistant backups. Removing the integration retains this log so it can be recovered by adding Poolside again. Do not manually edit `.storage` while Home Assistant is running.
 
@@ -65,7 +67,7 @@ Product references:
 
 ## Entities and access
 
-Five sensors expose the latest manually recorded pH, total alkalinity, free chlorine, CYA and salt, each with a `reading_date` attribute. CYA and salt use the latest day on which that measurement was actually entered. Check this date in any automation you create: these are tests, not continuously live measurements. Entity IDs depend on your registry; the default names begin with `sensor.poolside_`.
+Five sensors expose the latest manually recorded pH, total alkalinity, free chlorine, CYA and salt, each with `reading_date`, `reading_time` and `test_stage` attributes. Latest means the most recent test date/time, not the most recently edited record. CYA and salt use the latest day on which that measurement was actually entered. Check this date in any automation you create: these are tests, not continuously live measurements. Entity IDs depend on your registry; the default names begin with `sensor.poolside_`.
 
 These sensors intentionally do not produce long-term averaged measurement statistics from held manual values. Exact daily history is stored and graphed by Poolside itself. The sidebar and its read/write API are administrator-only; normal Home Assistant entity permissions apply to the sensors. No API tokens are embedded in the frontend. The panel uses the current Home Assistant login, serves its scripts locally and includes no remote scripts, fonts or analytics.
 
@@ -82,7 +84,7 @@ uv pip install --python .venv/bin/python 'homeassistant==2026.12.0' 'home-assist
 node --check custom_components/poolside/frontend/poolside-panel.js
 ```
 
-Tests cover validation, date handling, safety gates, dose-unit calculations, backup conflicts, all-or-nothing writes, disk persistence, concurrency, entity values, administrator checks and actual Home Assistant config-flow/WebSocket schemas. An isolated Home Assistant 2026.12.0 lifecycle check also verifies setup, sidebar registration, all five sensors, saved-reading updates and unload/reload persistence. Browser QA uses disposable example readings, not your live pool data.
+Tests cover validation, date/time handling, multiple daily tests, legacy data and backup compatibility, safety gates, dose-unit calculations, backup conflicts, all-or-nothing writes, disk persistence, concurrency, entity values, administrator checks and actual Home Assistant config-flow/WebSocket schemas. An isolated Home Assistant 2026.12.0 lifecycle check also verifies setup, sidebar registration, all five sensors, two tests on a single day, latest-reading updates and unload/reload persistence. Browser QA uses disposable example readings, not your live pool data.
 
 ## Troubleshooting
 

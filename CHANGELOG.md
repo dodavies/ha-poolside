@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Support multiple tests per day, with test time and Before chemicals / After chemicals / Routine labels.
+- Plot every test and choose latest sensor values and treatment guidance by test date/time.
+- Preserve date-only records with an explicit unknown time; allow adding a time when editing.
+- Export times and labels in CSV and version 2 JSON backups; keep importing version 1 backups.
+- Merge backups by record ID so multiple tests on a day are never collapsed.
+- Change the dashboard tagline to "Pool Management by the Don".
+
 ## 1.0.1
 
 - Fix an HTTP 500 when opening the setup form: move text cleanup out of the browser-facing schema.

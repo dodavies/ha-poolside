@@ -3,6 +3,7 @@ from homeassistant.components.sensor import SensorEntity, SensorEntityDescriptio
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN, SIGNAL_UPDATED
+from .model import reading_sort_key
 
 DESCRIPTIONS = (
     SensorEntityDescription(key="ph", name="pH", icon="mdi:ph"),
@@ -34,7 +35,7 @@ class PoolsideSensor(SensorEntity):
     @property
     def _reading(self):
         rows = [r for r in self.manager.data["readings"] if r.get(self.entity_description.key) is not None]
-        return max(rows, key=lambda r: r["date"]) if rows else None
+        return max(rows, key=reading_sort_key) if rows else None
 
     @property
     def native_value(self):
@@ -44,7 +45,7 @@ class PoolsideSensor(SensorEntity):
     @property
     def extra_state_attributes(self):
         row = self._reading
-        return {"reading_date": row["date"] if row else None, "source": "Manual test", "history": "Poolside dated log"}
+        return {"reading_date": row["date"] if row else None, "reading_time": row.get("time") if row else None, "test_stage": row.get("stage", "routine") if row else None, "source": "Manual test", "history": "Poolside dated log"}
 
     async def async_added_to_hass(self):
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATED, self._updated))

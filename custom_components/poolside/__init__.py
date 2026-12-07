@@ -19,7 +19,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULT_SETTINGS, DOMAIN, SIGNAL_UPDATED, VERSION
-from .model import PRODUCTS, merge_backup, recommendations, validate_reading, validate_settings
+from .model import PRODUCTS, merge_backup, recommendations, reading_sort_key, validate_reading, validate_settings
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.SENSOR]
@@ -44,6 +44,7 @@ class PoolsideStore:
             self.data = saved
             self.data["settings"] = validate_settings(saved["settings"])
             self.data.setdefault("revision", 0)
+            self.data["readings"].sort(key=reading_sort_key)
         else:
             settings = dict(DEFAULT_SETTINGS)
             settings.update(self.entry.data)
@@ -53,6 +54,7 @@ class PoolsideStore:
     def snapshot(self):
         result = deepcopy(self.data)
         result["today"] = dt_util.now().date().isoformat()
+        result["local_time"] = dt_util.now().strftime("%H:%M")
         result["timezone"] = self.hass.config.time_zone
         result["recommendations"] = recommendations(result["readings"], result["settings"], dt_util.now().date())
         result["products"] = PRODUCTS
@@ -71,13 +73,18 @@ class PoolsideStore:
                 previous = next((r for r in rows if r["id"] == record_id), None)
                 if record_id and previous is None:
                     raise ValueError("This reading no longer exists; refresh the log")
-                row = validate_reading(payload, today, record_id=record_id, now=now)
-                if any(r["date"] == row["date"] and r["id"] != row["id"] for r in rows):
-                    raise ValueError("A reading already exists for this day. Edit it from the log.")
+                prepared = dict(payload)
+                if previous:
+                    prepared["created_at"] = previous.get("created_at")
+                    prepared.setdefault("time", previous.get("time"))
+                elif not prepared.get("time"):
+                    # An already-open older panel can still save a second test.
+                    prepared["time"] = dt_util.now().strftime("%H:%M")
+                row = validate_reading(prepared, today, record_id=record_id, now=now)
                 if not previous and len(rows) >= 20000:
                     raise ValueError("Reading limit reached. Export a backup before archiving old records.")
                 updated["readings"] = [r for r in rows if r["id"] != row["id"]] + [row]
-                updated["readings"].sort(key=lambda r: r["date"])
+                updated["readings"].sort(key=reading_sort_key)
             elif operation == "delete":
                 if not any(r["id"] == payload.get("id") for r in rows):
                     raise ValueError("Reading not found")

@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import Unauthorized
 from custom_components.poolside import PoolsideStore, websocket_snapshot, websocket_mutate
 from custom_components.poolside.const import DEFAULT_SETTINGS
-from custom_components.poolside.model import validate_reading, validate_settings, merge_backup, recommendations
+from custom_components.poolside.model import validate_reading, validate_settings, merge_backup, recommendations, reading_sort_key
 from custom_components.poolside.config_flow import PoolsideConfigFlow
 from custom_components.poolside.sensor import PoolsideSensor, DESCRIPTIONS
 
@@ -38,6 +38,42 @@ class ModelTests(unittest.TestCase):
         for value in ("2026-12-08", "2026-02-30", "20261207", None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 reading(date=value)
+
+    def test_test_time_and_stage_are_validated(self):
+        for values in ({"time":"25:00"},{"time":"8:30"},{"time":False},{"time":"12:99"},{"stage":"unknown"}):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                reading(**values)
+        self.assertEqual(reading(time="08:30",stage="before")["time"],"08:30")
+
+    def test_latest_timed_test_drives_recommendations(self):
+        before=reading(time="08:00",stage="before",ph=8)
+        after=reading(time="14:00",stage="after",ph=7.3)
+        cards=recommendations([after,before],self.settings,TODAY)
+        self.assertFalse(any(c["product"]=="ph" for c in cards))
+        self.assertTrue(any(c["title"]=="pH and alkalinity are within your targets" for c in cards))
+
+    def test_multi_reading_backup_round_trip(self):
+        before=reading(time="08:00",stage="before",ph=7.8)
+        after=reading(time="14:00",stage="after",ph=7.3)
+        payload={"format":"poolside","version":2,"readings":[after,before]}
+        rows,added=merge_backup(payload,[],TODAY,"now")
+        self.assertEqual(added,2)
+        self.assertEqual([r["id"] for r in rows],[before["id"],after["id"]])
+        again,added=merge_backup(payload,rows,TODAY,"now")
+        self.assertEqual(added,0)
+        self.assertEqual(len(again),2)
+        self.assertEqual([r["time"] for r in again],["08:00","14:00"])
+
+    def test_legacy_backup_without_time_can_be_imported(self):
+        legacy=reading()
+        for key in ("time","stage","created_at"):
+            legacy.pop(key,None)
+        rows,added=merge_backup({"format":"poolside","version":1,"readings":[legacy]},[],TODAY,"now")
+        self.assertEqual(added,1)
+        self.assertIsNone(rows[0]["time"])
+        self.assertEqual(rows[0]["id"],legacy["id"])
+        rows,added=merge_backup({"format":"poolside","version":1,"readings":[legacy]},rows,TODAY,"now")
+        self.assertEqual(added,0)
 
     def test_settings_are_validated(self):
         for values in ({"ph_min":8,"ph_max":7}, {"targets_confirmed":"false"},
@@ -112,7 +148,7 @@ class ModelTests(unittest.TestCase):
 
     def test_import_rejects_conflicts_and_duplicates(self):
         existing=reading()
-        for rows in ([reading(ph=7.6)],[existing,existing]):
+        for rows in ([{**existing,"ph":7.6}],[existing,existing]):
             with self.assertRaises(ValueError):
                 merge_backup({"format":"poolside","version":1,"readings":rows},[existing],TODAY,"now")
         self.assertEqual(existing["ph"],7.3)
@@ -143,12 +179,43 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(other.data["revision"],1)
         self.assertTrue(Path(self.temp.name,".storage","poolside.records").exists())
 
-    async def test_duplicate_dates_and_unknown_edit_rejected(self):
-        await self.manager.mutate("save",self.payload,0)
+    async def test_multiple_tests_per_day_and_unknown_edit(self):
+        await self.manager.mutate("save",{**self.payload,"time":"08:00","stage":"before"},0)
+        result=await self.manager.mutate("save",{**self.payload,"time":"14:00","stage":"after","chlorine":4},1)
+        self.assertEqual(len(result["readings"]),2)
+        self.assertEqual([r["stage"] for r in result["readings"]],["before","after"])
         with self.assertRaises(ValueError):
-            await self.manager.mutate("save",self.payload,1)
-        with self.assertRaises(ValueError):
-            await self.manager.mutate("save",{**self.payload,"id":"unknown"},1)
+            await self.manager.mutate("save",{**self.payload,"id":"unknown"},2)
+
+    async def test_same_minute_tests_are_distinct(self):
+        await self.manager.mutate("save",{**self.payload,"time":"08:00"},0)
+        result=await self.manager.mutate("save",{**self.payload,"time":"08:00"},1)
+        self.assertEqual(len(result["readings"]),2)
+        self.assertNotEqual(result["readings"][0]["id"],result["readings"][1]["id"])
+
+    async def test_earlier_edit_does_not_replace_latest_sensor_reading(self):
+        before=await self.manager.mutate("save",{**self.payload,"time":"08:00","stage":"before","ph":7.8},0)
+        old=before["readings"][0]
+        await self.manager.mutate("save",{**self.payload,"time":"14:00","stage":"after","ph":7.3},1)
+        result=await self.manager.mutate("save",{**old,"notes":"Corrected earlier note"},2)
+        self.assertEqual(result["readings"][-1]["stage"],"after")
+        sensor=PoolsideSensor(self.manager,self.entry,DESCRIPTIONS[0])
+        self.assertEqual(sensor.native_value,7.3)
+        self.assertEqual(sensor.extra_state_attributes["reading_time"],"14:00")
+        self.assertEqual(next(r for r in result["readings"] if r["id"]==old["id"])["created_at"],old["created_at"])
+
+    async def test_date_only_storage_is_preserved(self):
+        legacy={**reading(date=self.today),"id":"legacy"}
+        for key in ("time","stage","created_at"):
+            legacy.pop(key,None)
+        self.manager.data["readings"]=[legacy]
+        await self.manager.store.async_save(self.manager.data)
+        other=PoolsideStore(self.hass,self.entry)
+        await other.load()
+        self.assertEqual(other.data["readings"][0],legacy)
+        result=await other.mutate("save",{**self.payload,"time":"14:00","stage":"after"},0)
+        self.assertEqual(len(result["readings"]),2)
+        self.assertEqual(result["readings"][0]["id"],"legacy")
 
     async def test_edit_then_delete(self):
         result=await self.manager.mutate("save",self.payload,0)

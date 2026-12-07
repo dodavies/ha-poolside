@@ -1,5 +1,5 @@
 """Validation and conservative pool guidance; no Home Assistant dependency."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timezone
 from math import isfinite
 from uuid import uuid4
 from .const import DEFAULT_SETTINGS
@@ -37,10 +37,51 @@ def clean_date(value, today):
     return value
 
 
+def reading_sort_key(row):
+    """Sort by test time, not by the time an older test was edited.
+
+    Legacy date-only readings precede timed tests on the same date; their time
+    remains explicitly unknown. Creation time breaks ties for repeat tests.
+    """
+    return (row["date"], row.get("time") or "", row.get("created_at") or "", row["id"])
+
+
+def clean_time(value):
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or len(value) != 5:
+        raise ValueError("Test time must be HH:MM")
+    try:
+        parsed = datetime.strptime(value, "%H:%M")
+    except ValueError as err:
+        raise ValueError("Test time must be HH:MM") from err
+    if parsed.strftime("%H:%M") != value:
+        raise ValueError("Test time must be HH:MM")
+    return value
+
+
 def validate_reading(data, today, *, record_id=None, now=None):
     if not isinstance(data, dict):
         raise ValueError("Reading must be an object")
-    result = {"id": record_id or str(uuid4()), "date": clean_date(data.get("date"), today)}
+    record_id = record_id or str(uuid4())
+    if not isinstance(record_id, str) or len(record_id) > 100:
+        raise ValueError("Invalid reading ID")
+    timestamp = now or datetime.now().astimezone().isoformat()
+    result = {"id": record_id, "date": clean_date(data.get("date"), today),
+              "time": clean_time(data.get("time")), "stage": data.get("stage", "routine")}
+    if result["stage"] not in ("routine", "before", "after"):
+        raise ValueError("Choose routine, before chemicals or after chemicals")
+    created = data.get("created_at") or timestamp
+    # Imported creation dates only break same-minute ties; never infer a test time.
+    if data.get("created_at"):
+        try:
+            parsed = datetime.fromisoformat(created)
+            if parsed.tzinfo is None:
+                raise ValueError("Creation time must include a timezone")
+            created = parsed.astimezone(timezone.utc).isoformat()
+        except (TypeError, ValueError) as err:
+            raise ValueError("Invalid creation timestamp in backup") from err
+    result["created_at"] = created
     for key, (low, high) in FIELDS.items():
         value = data.get(key)
         if key in ("ph", "alkalinity", "chlorine") and value in (None, ""):
@@ -51,7 +92,7 @@ def validate_reading(data, today, *, record_id=None, now=None):
         if not isinstance(value, str) or len(value) > 2000:
             raise ValueError(f"{key} must be text of at most 2000 characters")
         result[key] = value
-    result["updated_at"] = now or datetime.now().astimezone().isoformat()
+    result["updated_at"] = timestamp
     return result
 
 
@@ -82,30 +123,36 @@ def validate_settings(data):
 
 
 def merge_backup(payload, existing, today, now):
-    """Validate the entire backup before merging; conflicts must be resolved manually."""
-    if not isinstance(payload, dict) or payload.get("format") != "poolside" or payload.get("version") != 1:
+    """Merge by stable record ID; preserve every test on a day and old backups."""
+    if not isinstance(payload, dict) or payload.get("format") != "poolside" or payload.get("version") not in (1, 2):
         raise ValueError("Not a supported Poolside backup")
     raw = payload.get("readings")
     if not isinstance(raw, list) or len(raw) > 20000:
         raise ValueError("Backup must contain at most 20,000 readings")
-    merged = {r["date"]: dict(r) for r in existing}
+    merged = {r["id"]: dict(r) for r in existing}
     seen = set()
+    fields = ("date", "time", "stage", *FIELDS, "notes", "treatment")
+    def fingerprint(row):
+        return tuple(row.get(k, "routine" if k == "stage" else None) for k in fields)
     added = 0
     for row in raw:
-        clean = validate_reading(row, today, now=now)
-        day = clean["date"]
-        if day in seen:
-            raise ValueError(f"Duplicate date in backup: {day}")
-        seen.add(day)
-        if day in merged:
-            if any(clean.get(k) != merged[day].get(k) for k in (*FIELDS, "notes", "treatment")):
-                raise ValueError(f"Different reading already exists for {day}; edit it or resolve the backup conflict")
+        clean = validate_reading(row, today, record_id=row.get("id") if isinstance(row, dict) else None, now=now)
+        record_id = clean["id"]
+        if record_id in seen:
+            raise ValueError(f"Duplicate reading ID in backup: {record_id}")
+        seen.add(record_id)
+        if record_id in merged:
+            if fingerprint(clean) != fingerprint(merged[record_id]):
+                raise ValueError(f"Different values already exist for reading {clean['date']}; resolve the backup conflict")
+        elif not row.get("id") and any(fingerprint(clean) == fingerprint(r) for r in merged.values()):
+            # Backups without IDs are deduplicated by complete test content.
+            continue
         else:
-            merged[day] = clean
+            merged[record_id] = clean
             added += 1
     if len(merged) > 20000:
         raise ValueError("Reading limit reached")
-    return sorted(merged.values(), key=lambda r: r["date"]), added
+    return sorted(merged.values(), key=reading_sort_key), added
 
 
 def recommendations(readings, settings, today):
@@ -117,7 +164,7 @@ def recommendations(readings, settings, today):
     if not readings:
         add("info", "Log your first water test", "Enter pH, total alkalinity and free chlorine to get started.")
         return cards
-    latest = max(readings, key=lambda r: r["date"])
+    latest = max(readings, key=reading_sort_key)
     if latest["date"] != today.isoformat():
         add("warning", "A fresh test is needed", "Your latest test is not from today. Retest before choosing a treatment; historic readings are for reference.")
         return cards
@@ -141,7 +188,7 @@ def recommendations(readings, settings, today):
     elif ph < settings["ph_min"]:
         add("warning", "pH is below your target", "Do not add pH Minus. These products do not include a dedicated pH increaser; review the correction with your supplier.")
     recent_cya = [r for r in readings if r.get("cya") is not None and 0 <= (today - date.fromisoformat(r["date"])).days <= 30]
-    cya = max(recent_cya, key=lambda r: r["date"]) if recent_cya else None
+    cya = max(recent_cya, key=reading_sort_key) if recent_cya else None
     if cya is None:
         add("info", "Record a current stabiliser / CYA test", "A CYA reading from the last 30 days is needed before chlorine treatment guidance. Confirm your chlorine targets are suitable for that CYA level.")
     if chlorine < settings["chlorine_min"]:
