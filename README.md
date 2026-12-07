@@ -2,6 +2,8 @@
 
 A local Home Assistant integration for your swimming pool's daily water tests, with an aqua dashboard, dated history and cautious treatment guidance. Built for manual entry; no subscription or external database.
 
+I should point out this was mostly written by CODEX
+
 ## Install through Marketplace
 
 Requires Home Assistant **2026.12.0 or later** and an administrator account.
