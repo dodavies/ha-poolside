@@ -18,7 +18,7 @@ Manual fallback: copy `custom_components/poolside` into `/config/custom_componen
 
 ## Everyday use
 
-The dashboard tagline is **Pool Management by the Don named after one of my dogs Donny the Minature Poodle**.
+The dashboard tagline is **Pool Management by the Don** named after one of my dogs Donny the Minature Poodle.
 
 - Enter **pH**, **total alkalinity (ppm)** and **free chlorine (ppm)**. Free chlorine is different from total chlorine.
 - Optionally record stabiliser/CYA, salt (ppm), temperature, JD Sel output percentage and daily filtration runtime.
