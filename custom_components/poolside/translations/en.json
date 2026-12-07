@@ -5,9 +5,18 @@
       "user": {
         "title": "Your pool",
         "description": "Log daily water tests and review your pool history. Configure treatment targets in the Poolside sidebar after setup. JD Sel settings are recorded manually; this integration does not control the electrolyser.",
-        "data": {"name": "Pool name", "pool_volume_litres": "Estimated pool volume (litres)", "electrolyser": "Electrolyser model"}
+        "data": {
+          "name": "Pool name",
+          "pool_volume_litres": "Estimated pool volume (litres)",
+          "electrolyser": "Electrolyser model"
+        }
       }
     },
-    "abort": {"already_configured": "Poolside is already configured. Open it in the sidebar."}
+    "abort": {
+      "already_configured": "Poolside is already configured. Open it in the sidebar."
+    },
+    "error": {
+      "invalid_pool": "Enter a pool name, valid volume and electrolyser model. Names must contain 1\u2013100 characters."
+    }
   }
 }

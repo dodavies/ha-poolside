@@ -24,8 +24,16 @@ async def main():
             'frontend':{},'config':{},
         },hass)
         assert result is not None,'bootstrap failed'
-        entry=config_entries.ConfigEntry(version=1,minor_version=1,domain='poolside',title='Poolside',data={'name':'Poolside','pool_volume_litres':75000,'electrolyser':'Desjoyaux JD Sel'},options={},source='user',unique_id='poolside',discovery_keys=MappingProxyType({}),subentries_data=[])
-        await hass.config_entries.async_add(entry)
+        # Test the actual browser-facing flow, not just direct config-entry setup.
+        import json
+        from homeassistant.helpers.data_entry_flow import _BaseFlowManagerView
+        form=await hass.config_entries.flow.async_init('poolside',context={'source':'user'})
+        assert form['type']=='form', form
+        json.dumps(_BaseFlowManagerView(hass.config_entries.flow)._prepare_result_json(form))
+        created=await hass.config_entries.flow.async_configure(form['flow_id'],{
+            'name':'Poolside','pool_volume_litres':75000,'electrolyser':'Desjoyaux JD Sel'})
+        assert created['type']=='create_entry', created
+        entry=created['result']
         assert entry.state == config_entries.ConfigEntryState.LOADED, f"Integration setup failed: {entry.state}"
         await hass.async_block_till_done()
         from homeassistant.components.frontend import DATA_PANELS

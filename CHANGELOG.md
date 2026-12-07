@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Fix an HTTP 500 when opening the setup form: move text cleanup out of the browser-facing schema.
+- Validate blank pool/model names during submission and show a form error.
+- Add regression coverage for Home Assistant's actual HTTP form serialization and end-to-end config flow.
+
 ## 1.0.0
 
 - Add a Poolside sidebar panel with daily manual pH, total alkalinity and free chlorine tests.

@@ -1,6 +1,6 @@
 """Poolside constants."""
 DOMAIN = "poolside"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SIGNAL_UPDATED = "poolside_updated"
 DEFAULT_SETTINGS = {
     "name": "Poolside", "pool_volume_litres": 75000,

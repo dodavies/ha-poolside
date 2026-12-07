@@ -200,6 +200,28 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Exception):
             websocket_mutate._ws_schema({"id":1,"type":"poolside/mutate","operation":"anything","payload":{},"revision":0})
 
+    async def test_config_form_serializes_for_home_assistant_ui(self):
+        import json
+        from homeassistant.helpers.data_entry_flow import _BaseFlowManagerView
+        flow=PoolsideConfigFlow()
+        flow.hass=self.hass
+        flow._abort_if_unique_id_configured=MagicMock()
+        flow.async_set_unique_id=AsyncMock()
+        result=await flow.async_step_user()
+        # Exercise the exact conversion used by the HTTP config-flow endpoint.
+        rendered=_BaseFlowManagerView(None)._prepare_result_json(result)
+        json.dumps(rendered)
+        self.assertEqual([f["name"] for f in rendered["data_schema"]],
+                         ["name","pool_volume_litres","electrolyser"])
+
+    async def test_blank_name_returns_form_error_instead_of_setup_failure(self):
+        flow=PoolsideConfigFlow()
+        flow.hass=self.hass
+        flow._abort_if_unique_id_configured=MagicMock()
+        flow.async_set_unique_id=AsyncMock()
+        result=await flow.async_step_user({"name":"  ","pool_volume_litres":75000,"electrolyser":"JD Sel"})
+        self.assertEqual(result["errors"],{"base":"invalid_pool"})
+
     async def test_actual_config_flow_form(self):
         flow=PoolsideConfigFlow()
         flow.hass=self.hass
