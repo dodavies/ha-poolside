@@ -1,0 +1,22 @@
+name: Check Poolside
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install uv
+      - run: uv pip install --system 'homeassistant==2026.12.0' 'home-assistant-frontend==20261125.4'
+      - run: python -m unittest discover -s tests -v
+      - run: python tests/lifecycle.py
+      - run: node --check custom_components/poolside/frontend/poolside-panel.js

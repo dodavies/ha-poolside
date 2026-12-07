@@ -1,0 +1,13 @@
+{
+  "title": "Poolside",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your pool",
+        "description": "Log daily water tests and review your pool history. Configure treatment targets in the Poolside sidebar after setup. JD Sel settings are recorded manually; this integration does not control the electrolyser.",
+        "data": {"name": "Pool name", "pool_volume_litres": "Estimated pool volume (litres)", "electrolyser": "Electrolyser model"}
+      }
+    },
+    "abort": {"already_configured": "Poolside is already configured. Open it in the sidebar."}
+  }
+}

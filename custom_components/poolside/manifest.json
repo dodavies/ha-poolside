@@ -1,0 +1,13 @@
+{
+  "domain": "poolside",
+  "name": "Poolside",
+  "codeowners": ["@dodavies"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/dodavies/ha-poolside",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/dodavies/ha-poolside/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}
